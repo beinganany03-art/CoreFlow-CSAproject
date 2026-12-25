@@ -1,0 +1,1562 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132a32">
+  <title>PipeSim · CPU pipeline simulator</title>
+  <style>
+:root{
+  color-scheme:light dark;
+  --bg:#edf2f2;--surface:#fff;--soft:#f5f8f8;--line:#d6e1e2;--ink:#142e35;--muted:#50676d;
+  --accent:#006f64;--accent-deep:#00584f;--accent-wash:#e2f5ef;--mark:#f4b25d;
+  --alert:#8a4a0c;--alert-wash:#fff5e3;--bad:#9f3440;--bad-wash:#fff0f0;
+  --if:#2960a3;--if-bg:#eaf2fc;--id:#6845a3;--id-bg:#f2edfa;--ex:#8c510b;--ex-bg:#fdf1df;
+  --mem:#08746f;--mem-bg:#e2f5f1;--wb:#3e6f3f;--wb-bg:#eaf5e8;
+  --mono:"IBM Plex Mono",Consolas,"Liberation Mono",monospace;
+  --sans:Inter,"Segoe UI",system-ui,Arial,sans-serif;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#101b20;--surface:#18272d;--soft:#1e3036;--line:#354b51;--ink:#e5efed;--muted:#adc1c2;
+    --accent:#75dbbc;--accent-deep:#a1edd6;--accent-wash:#173d37;--mark:#dda657;
+    --alert:#f0bd76;--alert-wash:#3c3022;--bad:#ffadb5;--bad-wash:#412932;
+    --if:#9bc7ff;--if-bg:#233953;--id:#c9b3f6;--id-bg:#372d48;--ex:#f3c680;--ex-bg:#403525;
+    --mem:#91dccd;--mem-bg:#213e3c;--wb:#b2dda0;--wb-bg:#2b3e2e;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 var(--sans);color:var(--ink);background:var(--bg)}
+h1,h2,h3,p{margin:0}
+button,select,textarea,input{font:inherit}
+button,select,summary,input[type=range],input[type=checkbox]{cursor:pointer}
+button,select{color:var(--ink)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:6px 13px;font-weight:650;font-size:13px}
+button:hover:enabled,select:hover{border-color:var(--accent)}
+button:disabled{cursor:default;opacity:.43}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+select{width:100%;min-height:37px;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:6px 8px;font-weight:550}
+summary{list-style:none;user-select:none}
+summary::-webkit-details-marker{display:none}
+[hidden]{display:none!important}
+.appbar{background:#142d34;color:#effaf6;border-bottom:3px solid #69cbb0}
+.intro{position:fixed;inset:0;z-index:100;background:#142d34;display:grid;place-items:center;pointer-events:none;animation:intro-out .55s ease 1.35s forwards}
+.intro-logo{display:flex;align-items:center;gap:20px;color:#effaf6;font:720 clamp(44px,9vw,82px)/1 var(--sans);letter-spacing:-3px;animation:logo-in .85s cubic-bezier(.16,1,.3,1) both}
+.intro-logo .brand-mark{transform:scale(1.8) skewY(-12deg);margin-right:14px}
+.intro-logo .brand-mark i{animation:bar-in .65s cubic-bezier(.16,1,.3,1) both}
+.intro-logo .brand-mark i:nth-child(2){animation-delay:.12s}
+.intro-logo .brand-mark i:nth-child(3){animation-delay:.24s}
+@keyframes logo-in{from{opacity:0;transform:translateY(24px) scale(.78);filter:blur(8px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes bar-in{from{opacity:0;transform:scaleY(.2)}to{opacity:1;transform:scaleY(1)}}
+@keyframes intro-out{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.intro{display:none}.intro-logo,.intro-logo .brand-mark i{animation:none}}
+.bar-inner,.workspace{max-width:1480px;margin:auto;padding-left:clamp(14px,3vw,50px);padding-right:clamp(14px,3vw,50px)}
+.bar-inner{min-height:65px;display:flex;align-items:center;justify-content:space-between;gap:15px}
+.brand{display:grid;grid-auto-flow:column;align-items:center;gap:12px;min-width:0}
+.brand h1{font-size:26px;font-weight:720;letter-spacing:-1.5px;line-height:1}
+.brand-mark{display:grid;grid-template-columns:repeat(3,7px);align-items:center;gap:3px;width:32px;height:31px;transform:skewY(-12deg)}
+.brand-mark i{display:block;width:7px;height:12px;border-radius:2px;background:#8ce4c7}
+.brand-mark i:nth-child(2){height:22px}.brand-mark i:nth-child(3){height:15px;background:#d3f5e3}
+.product-name{margin-left:5px;padding-left:18px;border-left:1px solid #496168;color:#c9d9d9;font-size:13px}
+.settings{position:relative;z-index:5}
+.settings>summary{display:grid;grid-auto-flow:column;align-items:center;gap:9px;border:1px solid #526b70;color:#e4f2ec;border-radius:7px;padding:7px 11px;font-size:13px;font-weight:600}
+.settings>summary:hover,.settings[open]>summary{background:#24434b}
+.sliders-icon{position:relative;width:15px;height:10px;border-top:1px solid currentColor;border-bottom:1px solid currentColor}
+.sliders-icon:before,.sliders-icon:after{content:"";position:absolute;width:3px;height:5px;background:currentColor;border-radius:1px}
+.sliders-icon:before{top:-3px;left:3px}.sliders-icon:after{bottom:-3px;right:3px}
+.settings-body{position:absolute;right:0;top:calc(100% + 12px);width:min(340px,calc(100vw - 28px));padding:18px;border:1px solid var(--line);border-radius:12px;color:var(--ink);background:var(--surface);box-shadow:0 12px 36px #0b282b33}
+.settings-body h2{font-size:18px;margin-bottom:14px}.check{display:flex;align-items:center;gap:7px;font-weight:650;font-size:14px}.check input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+.settings-body p,.hint{color:var(--muted);font-size:13px;line-height:1.5}
+.settings-body p{margin-top:4px}.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+.settings-grid label,.field-title{display:block;font-size:12px;font-weight:700}.settings-grid select{margin-top:3px;font-size:13px}
+.settings-body .settings-foot{margin-top:13px;font-size:12px}
+.workspace{display:grid;grid-template-columns:clamp(270px,23vw,324px) minmax(0,1fr);grid-template-areas:"editor sim" "editor time" "results results";gap:16px;align-items:start;padding-top:24px;padding-bottom:40px}
+.workspace.editor-closed{grid-template-columns:minmax(0,1fr);grid-template-areas:"editor" "sim" "time" "results"}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;min-width:0;box-shadow:0 2px 5px #132f3306}
+.editor{grid-area:editor}.simulator{grid-area:sim;padding:21px}.timeline{grid-area:time;padding:19px 21px}.results{grid-area:results}
+h2,.editor-head{font-weight:680;letter-spacing:-.75px;font-size:22px;line-height:1.2}
+.editor-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 18px;font-size:18px;letter-spacing:-.45px;border-bottom:1px solid transparent}
+.editor[open]>.editor-head{border-color:var(--line)}
+.chevron{width:7px;height:7px;border-right:1.7px solid currentColor;border-bottom:1.7px solid currentColor;transform:rotate(45deg);margin:0 4px 3px 8px;flex-shrink:0;color:var(--muted)}
+details[open]>summary>.chevron{transform:rotate(225deg);margin-top:4px;margin-bottom:0}
+.editor-body{padding:16px 17px 3px}
+.editor-body select{margin-top:5px;font-size:14px}
+.example-hint{margin:7px 0 14px;min-height:2.8em;font-size:12px}
+.code-box{color:#dcece8;background:#172e34;border:1px solid #233e45;border-radius:8px;overflow:hidden}
+.code-bar{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;background:#213c42;border-bottom:1px solid #365058;color:#d3e6e3;font-size:12px;font-weight:650}
+.code-bar>span{font:600 12px var(--mono);color:#83cbb5}
+.code-area{display:grid;grid-template-columns:32px minmax(0,1fr);height:201px;min-width:0}
+.code-area pre,.code-area textarea{font:12px/20px var(--mono);letter-spacing:0}
+.code-area pre{margin:0;text-align:right;color:#94afab;padding:8px 7px 8px 0;overflow:hidden;background:#172d33;user-select:none}
+.code-area textarea{display:block;min-width:0;width:100%;height:100%;padding:8px 8px 8px 3px;margin:0;resize:none;border:0;border-radius:0;background:#172e34;color:#e0f4ec;caret-color:#abf1cf;tab-size:2;white-space:pre;overflow:auto}
+.code-area textarea:focus-visible{outline:2px solid #80d6bb;outline-offset:-2px}
+.compile-btn,.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.compile-btn{width:100%;justify-content:space-between;margin-top:12px;padding:8px 12px;min-height:38px}
+.compile-btn>span{font-size:18px;line-height:1}.compile-btn:hover:enabled,.primary:hover:enabled{background:var(--accent-deep)}
+@media(prefers-color-scheme:dark){.compile-btn,.primary{color:#14332d}}
+.compile-state{font-size:12px;margin:7px 0 13px;color:var(--muted);min-height:17px}
+.compile-state.error{color:var(--bad);font-weight:600}.compile-state.dirty{color:var(--alert)}
+.fold{border-top:1px solid var(--line)}
+.fold>summary{display:flex;align-items:center;justify-content:space-between;padding:11px 0;font-size:13px;font-weight:650}
+.syntax{margin:0 0 12px;font-size:12px}.syntax code{font:12px var(--mono)}
+.assembly-list{max-height:230px;overflow:auto;padding:2px 0 11px}
+.asm-row{display:grid;grid-template-columns:24px 1fr;gap:4px;align-items:baseline;padding:2px 3px;font:11px/1.5 var(--mono);border-radius:3px}
+.asm-row>span,.asm-label{color:var(--muted)}.asm-row code{font:inherit;overflow-wrap:anywhere}
+.asm-row.selected{background:var(--accent-wash);color:var(--accent)}.asm-label{font:11px/1.6 var(--mono);padding-left:3px}
+.section-head,.timeline-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.section-head h2{font-size:clamp(25px,2.2vw,32px);letter-spacing:-1.1px}.section-head .hint{margin-top:3px}
+.cycle-counter{display:grid;grid-auto-flow:column;align-items:center;gap:9px;color:var(--accent);border:1px solid var(--line);background:var(--soft);padding:5px 10px;border-radius:8px;white-space:nowrap}
+.cycle-counter>span{font-size:12px;font-weight:650}.cycle-counter output{font:650 24px/1.1 var(--mono);letter-spacing:-1.5px}
+.transport{display:flex;justify-content:space-between;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:17px 0 16px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.transport-buttons{display:grid;grid-auto-flow:column;gap:6px;align-items:center}
+.transport-buttons button:not(.icon-button){display:inline-grid;grid-auto-flow:column}
+.transport-buttons .primary{min-width:78px}.icon-button{font-size:22px;padding:0 9px;line-height:1}
+.play-icon,.step-icon{position:relative;display:inline-block;width:11px;height:12px}
+.play-icon:before,.step-icon:before{content:"";position:absolute;top:1px;left:0;border-left:8px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.step-icon:after{content:"";position:absolute;height:10px;border-right:2px solid currentColor;right:0;top:1px}
+.pause-icon{display:inline-block;width:10px;height:10px;border-left:3px solid currentColor;border-right:3px solid currentColor}
+.speed{display:inline-grid;grid-auto-flow:column;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.speed input{width:clamp(48px,5vw,80px);accent-color:var(--accent);margin:0}.speed output{min-width:58px;font:11px var(--mono);color:var(--ink)}
+.pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.s0{--tone:var(--if);--tint:var(--if-bg)}.s1{--tone:var(--id);--tint:var(--id-bg)}.s2{--tone:var(--ex);--tint:var(--ex-bg)}.s3{--tone:var(--mem);--tint:var(--mem-bg)}.s4{--tone:var(--wb);--tint:var(--wb-bg)}
+.stage{position:relative;min-width:0;display:flex;flex-direction:column;padding:11px 9px 9px;border:1px solid var(--line);border-top:3px solid var(--tone);border-radius:8px;background:var(--soft)}
+.stage:not(:last-child):after{content:"";position:absolute;right:-7px;top:25px;width:4px;height:4px;border-top:1px solid var(--muted);border-right:1px solid var(--muted);transform:rotate(45deg)}
+.stage[data-state=stall],.stage[data-state=miss]{border-color:var(--alert);box-shadow:inset 0 0 0 1px var(--alert);background:var(--alert-wash)}
+.stage[data-state=error]{outline:2px solid var(--bad);outline-offset:-2px;background:var(--bad-wash)}
+.stage[data-state=branch],.stage[data-state=hit]{outline:2px solid var(--tone);outline-offset:-2px}
+.stage-abbr,.stage-tag{font:700 11px/1.3 var(--mono);padding:3px 6px;border-radius:4px;display:inline-block;vertical-align:top;color:var(--tone);background:var(--tint);white-space:nowrap}
+.stage h3{font-weight:670;font-size:15px;line-height:1.25;letter-spacing:-.3px;margin:7px 0 9px}
+.slot{position:relative;min-height:63px;display:flex;flex-direction:column;justify-content:center}
+.slot:empty:before{content:"Idle";font:12px var(--mono);color:var(--muted);padding-left:2px}
+.token{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;padding:5px 6px;width:100%;min-height:59px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--tone);border-radius:5px;text-align:left;z-index:1}
+.token[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:0}
+.token .iid,.row-id{font:700 12px/1.3 var(--mono);color:var(--accent)}
+.token code{font:12px/1.35 var(--mono);overflow-wrap:anywhere;color:var(--ink)}
+.stage-note{margin-top:6px;min-height:14px;font:10px/1.3 var(--mono);color:var(--muted)}
+.stage[data-state=stall] .stage-note,.stage[data-state=miss] .stage-note{color:var(--alert);font-weight:700}
+.event{margin-top:15px;display:grid;grid-template-columns:8px minmax(0,1fr);align-items:start;gap:10px;background:var(--accent-wash);border:1px solid transparent;border-radius:8px;padding:10px 12px;color:var(--accent)}
+.event-dot{width:8px;height:8px;margin-top:6px;background:currentColor;border-radius:50%;flex-shrink:0}
+.event strong{display:block;font-size:13px}.event p{font-size:13px;color:var(--ink);line-height:1.45;margin-top:1px}
+.event[data-kind=stall],.event[data-kind=miss],.event[data-kind=limit]{background:var(--alert-wash);color:var(--alert)}
+.event[data-kind=error]{background:var(--bad-wash);color:var(--bad)}
+.event[data-kind=branch]{background:var(--id-bg);color:var(--id)}
+.timeline-head{align-items:flex-start;margin-bottom:13px}.timeline-head h2{font-size:20px}.timeline-head .hint{margin-top:3px}
+.pager{display:grid;grid-auto-flow:column;align-items:center;gap:7px;white-space:nowrap;padding-top:2px}
+.pager-btn{padding:0;width:27px;min-height:27px;line-height:1;font-size:18px}
+#range{font:11px var(--mono);color:var(--muted)}
+.timeline-scroll,.cache-scroll{overflow:auto;max-width:100%}
+.timeline-scroll{max-height:285px;border:1px solid var(--line);border-radius:7px;background:var(--soft)}
+table{border-collapse:separate;border-spacing:0}
+.grid-table{width:100%;font:11px/1.25 var(--mono);text-align:center;table-layout:fixed}
+.grid-table th,.grid-table td{height:26px;padding:2px 3px;min-width:29px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.grid-table tr:last-child td,.grid-table tbody tr:last-child th{border-bottom:0}.grid-table tr>:last-child{border-right:0}
+.grid-table thead th{position:sticky;top:0;z-index:2;color:var(--muted);font-weight:550;background:var(--soft)}
+.grid-table th:first-child{position:sticky;left:0;z-index:1;background:var(--surface);width:clamp(119px,13vw,181px);text-align:left}
+.grid-table thead th:first-child{z-index:3;background:var(--soft);padding-left:8px}
+.grid-table .now{box-shadow:inset 0 -2px var(--accent);color:var(--accent);font-weight:700}
+.grid-table tbody th{padding:0 4px}
+.row-trace{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:6px;width:100%;min-height:26px;border:0;background:transparent;padding:2px 3px;text-align:left;border-radius:2px}
+.row-trace:focus-visible{outline-offset:-2px}.row-trace code{font:10px/1.25 var(--mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.row-id{font-size:10px;white-space:nowrap}
+.grid-table td{background:var(--surface);color:var(--muted)}.grid-table td.filled{background:var(--tint);color:var(--tone);font-weight:700}
+.grid-table tr.selected th,.grid-table tr.selected td{box-shadow:inset 0 1.5px var(--accent),inset 0 -1.5px var(--accent)}
+.grid-table tr.selected th{background:var(--accent-wash)}
+.grid-table .held,.wait-key{background-image:repeating-linear-gradient(135deg,transparent 0 3px,#657f8840 3px 5px)!important}
+.grid-table .discard{position:relative}.grid-table .discard:after{content:"×";position:absolute;right:1px;top:0;font:bold 10px var(--mono);color:var(--bad)}
+.empty-time{display:grid;grid-template-columns:26px 1fr;align-items:center;gap:11px;min-height:70px;padding:14px;color:var(--muted);font-size:13px}
+.grid-icon{width:26px;height:22px;flex-shrink:0;border:1px solid var(--line);border-radius:2px;background:repeating-linear-gradient(to right,transparent 0 7px,var(--line) 7px 8px),repeating-linear-gradient(to bottom,transparent 0 6px,var(--line) 6px 7px);background-color:var(--surface)}
+.legend,.trace-path,.chips{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.legend{gap:0;margin-top:9px;color:var(--muted);font-size:11px}.legend>span{display:inline-grid;grid-auto-flow:column;align-items:center;gap:5px;margin-right:14px}
+.wait-key,.flush-key{width:13px;height:13px;display:inline-grid;place-items:center;border:1px solid var(--line);border-radius:3px;font:700 11px/1 var(--mono)}
+.flush-key{color:var(--bad);background:var(--bad-wash)}
+.trace{margin-top:10px;border-radius:7px;background:var(--accent-wash);padding:9px 11px;overflow-wrap:anywhere}
+.trace-top{display:flex;align-items:center;justify-content:space-between;gap:6px}.trace-top strong{font-size:13px}
+.trace-top button{min-height:22px;height:22px;width:22px;padding:0;border:0;background:transparent;font-size:18px}
+.trace code{display:block;font:12px/1.45 var(--mono);margin:4px 0 6px}.trace-path{gap:4px}.stage-tag{font-size:10px;border:1px solid var(--line)}
+.results-main{display:grid;grid-template-columns:1.45fr 1fr}.live-results,.comparison{padding:18px 21px}
+.live-results{border-right:1px solid var(--line)}.results h2{font-size:19px}.comparison>.hint{font-size:12px;margin:3px 0 9px}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:16px 0 10px}
+.metric strong{display:block;font:650 clamp(18px,2vw,28px)/1.15 var(--mono);letter-spacing:-1.25px}.metric span{font-size:11px;color:var(--muted)}
+.losses{font-size:12px}
+.compare-table{width:100%;font-size:12px;line-height:1.3;text-align:right}.compare-table th,.compare-table td{padding:4px 5px;border-bottom:1px solid var(--line)}
+.compare-table thead th{font-weight:550;color:var(--muted)}.compare-table tr>:first-child{text-align:left;padding-left:0}
+.compare-table tbody th{font-weight:650}.compare-table td{font-family:var(--mono)}
+.saving{color:var(--accent);font-size:12px;font-weight:650;margin-top:6px}
+.inspect{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:0 21px 5px}
+.inspect h3{margin:5px 0;font-size:12px;font-weight:650}
+.chips{gap:5px;margin:3px 0 10px;max-height:180px;overflow:auto}.chips span{background:var(--soft);border:1px solid var(--line);padding:3px 6px;border-radius:5px;font:11px/1.4 var(--mono)}
+.chips span.changed{border-color:var(--accent);background:var(--accent-wash)}
+.cache-scroll{max-height:190px;margin:5px 0 11px}.cache-scroll table{font:11px var(--mono);text-align:center}.cache-scroll th,.cache-scroll td{padding:4px 8px;border:1px solid var(--line)}
+.cache-scroll .hit{color:var(--accent);background:var(--accent-wash)}.cache-scroll .miss{color:var(--alert);background:var(--alert-wash)}
+@media(min-width:1021px){.workspace:not(.editor-closed) .editor{align-self:start}}
+@media(max-width:1120px){.workspace{grid-template-columns:255px minmax(0,1fr)}.simulator,.timeline{padding:17px}.stage{padding-inline:6px}.pipeline{gap:8px}.speed{gap:4px}.transport-buttons button{padding-inline:10px}.workspace.editor-closed{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:960px){.workspace,.workspace.editor-closed{grid-template-columns:minmax(0,1fr);grid-template-areas:"editor" "sim" "time" "results";padding-top:16px;gap:12px}
+  .editor-body{display:grid;grid-template-columns:minmax(190px,.8fr) minmax(0,1.4fr);gap:6px 18px;padding:12px 16px}
+  .editor-body>.field-title,.editor-body>select,.example-hint,.compile-btn,.compile-state{grid-column:1}.editor-body select{margin:0}.example-hint{margin:2px 0;min-height:0}
+  .code-box{grid-column:2;grid-row:1/7}.code-area{height:167px}.editor-body>.fold{grid-column:1/-1}.editor-head{padding:13px 16px}
+}
+@media(max-width:640px){
+  .bar-inner{min-height:56px}.brand{gap:7px}.brand h1{font-size:23px}.brand-mark{width:25px}.product-name{display:none}.settings>summary{font-size:12px}
+  .workspace,.workspace.editor-closed{padding:12px 10px 25px;gap:10px}.editor-body{display:block}.editor-body select{margin-top:4px}.example-hint{margin:6px 0 10px}
+  .simulator,.timeline,.live-results,.comparison{padding:15px}.section-head h2{font-size:25px}.cycle-counter{gap:5px}.cycle-counter output{font-size:21px}
+  .transport{margin:12px 0;padding-block:9px}.speed{margin-left:auto}.transport-buttons button{min-height:34px}
+  .pipeline{grid-template-columns:1fr;gap:6px}
+  .stage{display:grid;grid-template-columns:minmax(95px,.8fr) minmax(0,1.5fr) minmax(46px,.6fr);gap:6px;align-items:center;padding:5px 7px;border-top:1px solid var(--line);border-left:3px solid var(--tone);min-height:49px}
+  .stage h3{font-size:12px;margin:0}.stage-heading{display:grid;grid-template-columns:27px 1fr;align-items:center;gap:6px}.stage-abbr{font-size:9px;min-width:27px;text-align:center;padding:3px}
+  .stage:not(:last-child):after{display:none}.slot{min-height:34px}.token{min-height:30px;display:block;padding:3px 5px;line-height:1.2}.token .iid{margin-right:5px}.token code{font-size:10px}
+  .stage-note{margin:0;min-height:0;text-align:right;font-size:9px}.event{margin-top:10px}
+  .timeline-head{align-items:center;flex-wrap:wrap;gap:4px 10px}.timeline-head h2{font-size:18px}.timeline-head .hint{font-size:12px}
+  .grid-table th:first-child{width:112px}.results-main,.inspect{grid-template-columns:1fr}.live-results{border-right:0;border-bottom:1px solid var(--line)}
+  .metrics{gap:4px;margin:10px 0}.metric span{font-size:10px}.inspect{gap:0;margin:0 15px 5px}.legend{gap:9px}.hint{font-size:12px}
+}
+@media(max-width:450px){.transport{display:grid;justify-content:stretch;gap:7px}.transport-buttons{justify-self:start}.speed{justify-self:end}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important}}
+
+  </style>
+</head>
+<body>
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="intro-logo">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>PipeSim</span>
+    </div>
+  </div>
+  <header class="appbar">
+    <div class="bar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><h1>PipeSim</h1><span class="product-name">CPU pipeline simulator</span></div>
+      <details id="settings" class="settings">
+        <summary><span class="sliders-icon" aria-hidden="true"></span>Processor settings</summary>
+        <section class="settings-body">
+          <h2>Processor settings</h2>
+          <label class="check"><input type="checkbox" id="fwd" checked> Enable data forwarding</label>
+          <p>Pass a result directly to a dependent instruction.</p>
+          <div class="settings-grid">
+            <label>Cache size<select id="csz"><option value="64">64 bytes</option><option value="128" selected>128 bytes</option><option value="256">256 bytes</option><option value="512">512 bytes</option></select></label>
+            <label>Block size<select id="bsz"><option value="4">4 bytes</option><option value="8" selected>8 bytes</option><option value="16">16 bytes</option><option value="32">32 bytes</option></select></label>
+            <label>Cache mapping<select id="ways"><option value="1">Direct-mapped</option><option value="2" selected>2-way</option><option value="4">4-way</option><option value="all">Fully associative</option></select></label>
+            <label>Miss penalty<select id="pen"><option value="2">2 cycles</option><option value="5" selected>5 cycles</option><option value="10">10 cycles</option></select></label>
+          </div>
+          <p class="settings-foot">Changing a setting restarts the loaded program.</p>
+        </section>
+      </details>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <details id="editor" class="panel editor" open>
+      <summary class="editor-head"><span>Program input</span><span class="chevron" aria-hidden="true"></span></summary>
+      <div class="editor-body">
+        <label class="field-title" for="example">Example program</label>
+        <select id="example"></select>
+        <p id="exampleHint" class="hint example-hint"></p>
+        <div class="code-box">
+          <div class="code-bar"><label for="source">C-style source</label><span aria-hidden="true">{ }</span></div>
+          <div class="code-area"><pre aria-hidden="true" id="gutter"></pre><textarea id="source" aria-label="C-style source code" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+        </div>
+        <button class="compile-btn" id="compile">Compile &amp; load <span aria-hidden="true">→</span></button>
+        <div class="compile-state" id="compileState" role="status"></div>
+        <details class="fold" id="assemblyFold"><summary>Generated assembly <span class="chevron" aria-hidden="true"></span></summary><div id="assembly" class="assembly-list" tabindex="0" aria-label="Generated assembly listing"></div></details>
+        <details class="fold"><summary>Input syntax <span class="chevron" aria-hidden="true"></span></summary><p class="hint syntax">Write integer statements directly or put them in <code>int main()</code>. Use <code>int</code> variables, fixed-size arrays, <code>if/else</code>, <code>for</code>, <code>while</code>, and <code>return</code>. Arithmetic supports <code>+ - * / %</code>. Each arithmetic instruction uses one Execute stage. Up to 16 scalar declarations share 32-bit registers.</p></details>
+      </div>
+    </details>
+
+    <section class="panel simulator" aria-labelledby="pipelineTitle">
+      <div class="section-head"><div><h2 id="pipelineTitle">Pipeline</h2><p class="hint" id="loadedName">Data hazards demo</p></div>
+        <div class="cycle-counter"><span>Clock cycle</span><output id="cycle">00</output></div>
+      </div>
+      <div class="transport">
+        <div class="transport-buttons">
+          <button id="step" class="primary" title="Advance one clock cycle"><span class="step-icon" aria-hidden="true"></span>Step</button>
+          <button id="play"><span id="playIcon" class="play-icon" aria-hidden="true"></span><span id="playText">Play</span></button>
+          <button id="finish" title="Run to the end of the program">Finish</button>
+          <button id="restart" class="icon-button" aria-label="Restart the loaded program" title="Restart the loaded program"><span aria-hidden="true">↺</span></button>
+        </div>
+        <label class="speed" for="speed"><span>Speed</span><input id="speed" type="range" min="1" max="30" value="4"><output id="speedValue" for="speed">4 cycles/s</output></label>
+      </div>
+      <div class="pipeline" id="stages" aria-label="Five pipeline stages"></div>
+      <div id="event" class="event" role="status" aria-live="polite"><span class="event-dot" aria-hidden="true"></span><div><strong id="eventTitle">Ready to step</strong><p id="eventText"></p></div></div>
+    </section>
+
+    <section class="panel timeline" aria-labelledby="timelineTitle">
+      <div class="timeline-head"><div><h2 id="timelineTitle">Instruction timeline</h2><p class="hint">Select an instruction to trace it back to your source.</p></div>
+        <div class="pager"><button id="earlier" class="pager-btn" aria-label="Show earlier cycles" title="Earlier cycles">‹</button><span id="range"></span><button id="later" class="pager-btn" aria-label="Show later cycles" title="Later cycles">›</button></div>
+      </div>
+      <div class="timeline-scroll" id="timelineGrid" role="region" aria-label="Instruction timeline by clock cycle" tabindex="0"></div>
+      <div id="trace" class="trace" hidden></div>
+      <div class="legend"><span><i class="wait-key" aria-hidden="true"></i>Held in stage</span><span><i class="flush-key" aria-hidden="true">×</i>Discarded by branch</span></div>
+    </section>
+
+    <section class="panel results" aria-labelledby="resultsTitle">
+      <div class="results-main">
+        <div class="live-results"><h2 id="resultsTitle">Run results</h2>
+          <div class="metrics" id="metrics"></div>
+          <p class="losses hint" id="losses"></p>
+        </div>
+        <div class="comparison"><h2>Forwarding comparison</h2><p class="hint">Two full runs of the loaded program with identical cache settings.</p>
+          <table class="compare-table"><thead><tr><th scope="col">Forwarding</th><th scope="col">Clock cycles</th><th scope="col">Data stalls</th></tr></thead><tbody id="comparison"></tbody></table>
+          <p id="saving" class="saving"></p>
+        </div>
+      </div>
+      <div class="inspect">
+        <details class="fold"><summary>Variables, registers &amp; memory <span class="chevron" aria-hidden="true"></span></summary>
+          <h3>Source variables</h3><div id="variables" class="chips"></div>
+          <h3>Registers</h3><div id="registers" class="chips"></div>
+          <h3>Memory</h3><div id="memory" class="chips"></div>
+        </details>
+        <details class="fold"><summary>Cache contents <span class="chevron" aria-hidden="true"></span></summary><p class="hint" id="cacheInfo"></p><div id="cacheTable" class="cache-scroll"></div></details>
+      </div>
+    </section>
+  </main>
+  <script>
+// The front end records a source line on every instruction it emits.
+const registerNames = 'zero at v0 v1 a0 a1 a2 a3 t0 t1 t2 t3 t4 t5 t6 t7 s0 s1 s2 s3 s4 s5 s6 s7 t8 t9 k0 k1 gp sp fp ra'.split(' ');
+const register = index => '$' + registerNames[index];
+const keywords = new Set(['int', 'void', 'if', 'else', 'while', 'for', 'return']);
+
+class SourceError extends Error {
+  constructor(line, message) {
+    super(message);
+    this.line = line;
+  }
+}
+
+function tokenize(source) {
+  const pattern = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|0[xX][\da-fA-F]+|\d+|[A-Za-z_]\w*|\+\+|--|[+\-*/%<>=!]=|&&|\|\||[{}()[\];,+\-*/%=<>!])/gy;
+  const tokens = [];
+  let line = 1;
+  let at = 0;
+  while (at < source.length) {
+    if (source.startsWith('/*', at) && source.indexOf('*/', at + 2) < 0)
+      throw new SourceError(line, 'Close the block comment with */.');
+    pattern.lastIndex = at;
+    const match = pattern.exec(source);
+    if (!match) throw new SourceError(line, 'Unexpected character “' + source[at] + '”.');
+    const value = match[0];
+    if (!/^\s|^\/\/|^\/\*/.test(value)) tokens.push({value, line});
+    line += (value.match(/\n/g) || []).length;
+    at = pattern.lastIndex;
+  }
+  tokens.push({value: '(end)', line});
+  return tokens;
+}
+
+const precedence = new Map([['||', 1], ['&&', 2], ['==', 3], ['!=', 3], ['<', 4],
+  ['>', 4], ['<=', 4], ['>=', 4], ['+', 5], ['-', 5], ['*', 6], ['/', 6], ['%', 6]]);
+
+class Parser {
+  constructor(source) {
+    this.tokens = tokenize(source);
+    this.index = 0;
+  }
+  get current() { return this.tokens[this.index]; }
+  is(value) { return this.current.value === value; }
+  take(value) {
+    if (!this.is(value)) return false;
+    this.index++;
+    return true;
+  }
+  expect(value) {
+    if (!this.take(value)) throw new SourceError(this.current.line, 'Expected “' + value + '” here.');
+  }
+  name() {
+    const token = this.current;
+    if (!/^[A-Za-z_]\w*$/.test(token.value) || keywords.has(token.value))
+      throw new SourceError(token.line, 'Expected a variable name.');
+    this.index++;
+    return token;
+  }
+  number() {
+    const token = this.current;
+    if (!/^(?:\d+|0[xX][\da-fA-F]+)$/.test(token.value) || Number(token.value) > 0xffffffff)
+      throw new SourceError(token.line, 'Expected a 32-bit integer literal.');
+    this.index++;
+    return Number(token.value);
+  }
+  reference() {
+    const {line, value: name} = this.name();
+    let index = null;
+    if (this.take('[')) {
+      index = this.expression();
+      this.expect(']');
+    }
+    return {kind: 'ref', line, name, index};
+  }
+  primary() {
+    const {line, value} = this.current;
+    if (['-', '+', '!'].includes(value)) {
+      this.index++;
+      return {kind: 'unary', line, op: value, operand: this.primary()};
+    }
+    if (this.take('(')) {
+      const result = this.expression();
+      this.expect(')');
+      return result;
+    }
+    if (/^\d/.test(value)) return {kind: 'num', line, value: this.number() | 0};
+    return this.reference();
+  }
+  expression(min = 1) {
+    let left = this.primary();
+    while ((precedence.get(this.current.value) || 0) >= min) {
+      const {value: op, line} = this.current;
+      this.index++;
+      const right = this.expression(precedence.get(op) + 1);
+      left = {kind: 'binary', line, op, left, right};
+    }
+    return left;
+  }
+  declaration() {
+    const line = this.current.line;
+    this.expect('int');
+    const items = [];
+    do {
+      const token = this.name();
+      let length = null, init = null;
+      if (this.take('[')) {
+        length = this.number();
+        if (length < 1 || length > 4096) throw new SourceError(token.line, 'Use an array length from 1 to 4096.');
+        this.expect(']');
+      }
+      if (this.take('=')) {
+        if (length === null) init = this.expression();
+        else {
+          this.expect('{');
+          init = [];
+          while (!this.is('}')) {
+            init.push(this.expression());
+            if (!this.take(',')) break;
+          }
+          this.expect('}');
+          if (init.length > length) throw new SourceError(token.line, 'Too many values for “' + token.value + '”.');
+        }
+      }
+      items.push({line: token.line, name: token.value, length, init});
+    } while (this.take(','));
+    return {kind: 'declare', line, items};
+  }
+  assignment() {
+    const {line} = this.current;
+    const prefix = this.is('++') || this.is('--') ? this.tokens[this.index++].value : '';
+    const target = this.reference();
+    let op = prefix || this.current.value;
+    if (!prefix) this.index++;
+    let value;
+    if (op === '++' || op === '--') {
+      op = op === '++' ? '+=' : '-=';
+      value = {kind: 'num', line, value: 1};
+    } else if (['=', '+=', '-=', '*=', '/=', '%='].includes(op)) value = this.expression();
+    else throw new SourceError(line, 'Expected an assignment to “' + target.name + '”.');
+    return {kind: 'assign', line, target, op, value};
+  }
+  block() {
+    const line = this.current.line;
+    this.expect('{');
+    const body = [];
+    while (!this.take('}')) {
+      if (this.is('(end)')) throw new SourceError(line, 'Close this block with }.');
+      body.push(this.statement());
+    }
+    return {kind: 'block', line, body};
+  }
+  statement() {
+    const line = this.current.line;
+    if (this.is('{')) return this.block();
+    if (this.take(';')) return {kind: 'empty', line};
+    if (this.take('return')) {
+      const value = this.is(';') ? null : this.expression();
+      this.expect(';');
+      return {kind: 'return', line, value};
+    }
+    if (this.is('if') || this.is('while')) {
+      const kind = this.tokens[this.index++].value;
+      this.expect('(');
+      const test = this.expression();
+      this.expect(')');
+      const body = this.statement();
+      const other = kind === 'if' && this.take('else') ? this.statement() : null;
+      return {kind, line, test, body, other};
+    }
+    if (this.take('for')) {
+      this.expect('(');
+      const init = this.is(';') ? null : this.is('int') ? this.declaration() : this.assignment();
+      this.expect(';');
+      const test = this.is(';') ? null : this.expression();
+      this.expect(';');
+      const update = this.is(')') ? null : this.assignment();
+      this.expect(')');
+      return {kind: 'for', line, init, test, update, body: this.statement()};
+    }
+    const result = this.is('int') ? this.declaration() : this.assignment();
+    this.expect(';');
+    return result;
+  }
+  program() {
+    if ((this.is('int') || this.is('void')) && this.tokens[1].value === 'main' && this.tokens[2].value === '(') {
+      this.index = 3;
+      this.take('void');
+      this.expect(')');
+      const block = this.block();
+      this.expect('(end)');
+      return block;
+    }
+    const body = [];
+    while (!this.is('(end)')) body.push(this.statement());
+    return {kind: 'block', line: 1, body};
+  }
+}
+
+const aluOps = new Map([['+', 'add'], ['-', 'sub'], ['*', 'mul'], ['/', 'div'], ['%', 'rem'], ['<', 'slt']]);
+const comparisons = new Set(['==', '!=', '<', '>', '<=', '>=']);
+
+class Compiler {
+  constructor() {
+    this.code = [];
+    this.bindings = [];
+    this.scopes = [];
+    this.scalarCount = 0;
+    this.nextAddress = 0;
+    this.labels = new Map();
+    this.labelId = 0;
+    this.end = this.label();
+    this.temps = [1, 4, 5, 6, 7, 3, 25, 24];
+    this.usedTemps = new Set();
+  }
+  label() { return 'L' + ++this.labelId; }
+  mark(label) { this.labels.set(label, this.code.length); }
+  temp(line) {
+    const id = this.temps.pop();
+    if (id === undefined) throw new SourceError(line, 'Split this expression into smaller assignments.');
+    this.usedTemps.add(id);
+    return id;
+  }
+  release(id) {
+    if (this.usedTemps.delete(id)) this.temps.push(id);
+  }
+  emit(line, op, fields) {
+    this.code.push({line, op, ...fields});
+  }
+  lookup(ref) {
+    for (let i = this.scopes.length - 1; i >= 0; --i) {
+      const entry = this.scopes[i].get(ref.name);
+      if (!entry) continue;
+      if ((entry.length !== null) !== (ref.index !== null))
+        throw new SourceError(ref.line, entry.length === null ? '“' + ref.name + '” is a scalar.' : 'Add an index to “' + ref.name + '”.');
+      return entry;
+    }
+    throw new SourceError(ref.line, 'Declare “' + ref.name + '” before using it.');
+  }
+  address(array, index) {
+    if (index.kind === 'num') {
+      if (index.value < 0 || index.value >= array.length) throw new SourceError(index.line, 'Index outside “' + array.name + '”.');
+      return {rs: 0, imm: array.base + index.value * 4, array};
+    }
+    const source = this.value(index);
+    const rs = this.temp(index.line);
+    this.emit(index.line, 'sll', {rd: rs, rs: source, imm: 2, bounds: array});
+    this.release(source);
+    return {rs, imm: array.base, array};
+  }
+  value(node, dest = null) {
+    const line = node.line;
+    if (node.kind === 'ref') {
+      const entry = this.lookup(node);
+      if (entry.length === null) {
+        if (dest === null || dest === entry.reg) return entry.reg;
+        this.emit(line, 'add', {rd: dest, rs: 0, rt: entry.reg});
+        return dest;
+      }
+      const addr = this.address(entry, node.index);
+      const rd = dest ?? this.temp(line);
+      this.emit(line, 'lw', {rd, ...addr});
+      this.release(addr.rs);
+      return rd;
+    }
+    if (node.kind === 'num') {
+      if (node.value === 0 && dest === null) return 0;
+      const rd = dest ?? this.temp(line);
+      this.emit(line, 'addi', {rd, rs: 0, imm: node.value});
+      return rd;
+    }
+    if (node.kind === 'unary' && node.op !== '!') {
+      if (node.op === '+') return this.value(node.operand, dest);
+      if (node.operand.kind === 'num') return this.value({kind: 'num', line, value: -node.operand.value | 0}, dest);
+      const rs = this.value(node.operand), rd = dest ?? this.temp(line);
+      this.emit(line, 'sub', {rd, rs: 0, rt: rs});
+      this.release(rs);
+      return rd;
+    }
+    if (node.op === '!' || ['==', '!=', '<=', '>=', '&&', '||'].includes(node.op)) {
+      const yes = this.label(), end = this.label(), rd = dest ?? this.temp(line);
+      this.branch(node, yes, true);
+      this.emit(line, 'addi', {rd, rs: 0, imm: 0});
+      this.emit(line, 'j', {label: end});
+      this.mark(yes);
+      this.emit(line, 'addi', {rd, rs: 0, imm: 1});
+      this.mark(end);
+      return rd;
+    }
+    const rs = this.value(node.left), rd = dest ?? this.temp(line);
+    if ((node.op === '+' || node.op === '-') && node.right.kind === 'num') {
+      this.emit(line, 'addi', {rd, rs, imm: node.op === '+' ? node.right.value : -node.right.value});
+    } else {
+      const rt = this.value(node.right);
+      this.emit(line, node.op === '>' ? 'slt' : aluOps.get(node.op),
+        node.op === '>' ? {rd, rs: rt, rt: rs} : {rd, rs, rt});
+      this.release(rt);
+    }
+    this.release(rs);
+    return rd;
+  }
+  branch(test, label, whenTrue) {
+    const line = test.line;
+    if (test.op === '!') return this.branch(test.operand, label, !whenTrue);
+    if (test.op === '&&' || test.op === '||') {
+      const shortcut = (test.op === '||') === whenTrue;
+      const firstTarget = shortcut ? label : this.label();
+      this.branch(test.left, firstTarget, shortcut ? whenTrue : !whenTrue);
+      this.branch(test.right, label, whenTrue);
+      if (!shortcut) this.mark(firstTarget);
+      return;
+    }
+    if (comparisons.has(test.op)) {
+      const left = this.value(test.left), right = this.value(test.right);
+      if (test.op === '==' || test.op === '!=') {
+        this.emit(line, (test.op === '==') === whenTrue ? 'beq' : 'bne', {rs: left, rt: right, label});
+      } else {
+        const reverse = test.op === '>' || test.op === '<=';
+        const negate = test.op === '<=' || test.op === '>=';
+        const temp = this.temp(line);
+        this.emit(line, 'slt', {rd: temp, rs: reverse ? right : left, rt: reverse ? left : right});
+        this.emit(line, whenTrue !== negate ? 'bne' : 'beq', {rs: temp, rt: 0, label});
+        this.release(temp);
+      }
+      this.release(left);
+      this.release(right);
+      return;
+    }
+    const rs = this.value(test);
+    this.emit(line, whenTrue ? 'bne' : 'beq', {rs, rt: 0, label});
+    this.release(rs);
+  }
+  declare(item) {
+    const scope = this.scopes[this.scopes.length - 1];
+    if (scope.has(item.name)) throw new SourceError(item.line, '“' + item.name + '” is already declared in this block.');
+    const binding = {name: item.name, line: item.line, length: item.length};
+    scope.set(item.name, binding);
+    this.bindings.push(binding);
+    if (item.length === null) {
+      if (this.scalarCount >= 16) throw new SourceError(item.line, 'This simulator supports 16 scalar declarations per program.');
+      binding.reg = 8 + this.scalarCount++;
+      this.value(item.init || {kind: 'num', line: item.line, value: 0}, binding.reg);
+    } else {
+      binding.base = this.nextAddress;
+      this.nextAddress += item.length * 4;
+      if (item.init) {
+        for (let i = 0; i < item.length; i++) {
+          const value = item.init[i], rt = value ? this.value(value) : 0;
+          this.emit(value ? value.line : item.line, 'sw', {rt, rs: 0, imm: binding.base + i * 4, array: binding});
+          this.release(rt);
+        }
+      }
+    }
+  }
+  statement(node) {
+    const line = node.line;
+    switch (node.kind) {
+      case 'block':
+        this.scopes.push(new Map());
+        node.body.forEach(statement => this.statement(statement));
+        this.scopes.pop();
+        break;
+      case 'declare':
+        node.items.forEach(item => this.declare(item));
+        break;
+      case 'assign': {
+        const ref = node.target, entry = this.lookup(ref);
+        const expr = node.op === '=' ? node.value : {kind: 'binary', line, op: node.op[0], left: ref, right: node.value};
+        if (entry.length === null) this.value(expr, entry.reg);
+        else {
+          const address = this.address(entry, ref.index), rt = this.value(expr);
+          this.emit(line, 'sw', {rt, ...address});
+          this.release(rt);
+          this.release(address.rs);
+        }
+        break;
+      }
+      case 'if': {
+        const other = this.label(), end = node.other ? this.label() : other;
+        this.branch(node.test, other, false);
+        this.statement(node.body);
+        if (node.other) {
+          this.emit(line, 'j', {label: end});
+          this.mark(other);
+          this.statement(node.other);
+        }
+        this.mark(end);
+        break;
+      }
+      case 'for':
+      case 'while': {
+        this.scopes.push(new Map());
+        if (node.init) this.statement(node.init);
+        const start = this.label(), end = this.label();
+        this.mark(start);
+        if (node.test) this.branch(node.test, end, false);
+        this.statement(node.body);
+        if (node.update) this.statement(node.update);
+        this.emit(line, 'j', {label: start});
+        this.mark(end);
+        this.scopes.pop();
+        break;
+      }
+      case 'return':
+        if (node.value) this.value(node.value, 2);
+        this.emit(line, 'j', {label: this.end, returnsValue: !!node.value});
+        break;
+    }
+  }
+  compile(source) {
+    this.statement(new Parser(source).program());
+    this.mark(this.end);
+    if (!this.code.length) throw new SourceError(1, 'Enter a statement that generates an instruction, such as int a = 5;');
+    const labelsAt = new Map();
+    const usedLabels = new Set(this.code.map(instruction => instruction.label).filter(Boolean));
+    for (const label of usedLabels) {
+      const at = this.labels.get(label);
+      if (!labelsAt.has(at)) labelsAt.set(at, []);
+      labelsAt.get(at).push(label);
+    }
+    for (const instruction of this.code) {
+      if (instruction.label) instruction.target = this.labels.get(instruction.label);
+      const {op, rd, rs, rt, imm, label} = instruction;
+      let args;
+      if (op === 'j') args = label;
+      else if (op === 'beq' || op === 'bne') args = [register(rs), register(rt), label].join(', ');
+      else if (op === 'lw' || op === 'sw') args = register(op === 'lw' ? rd : rt) + ', ' + imm + '(' + register(rs) + ')';
+      else args = [register(rd), register(rs), imm === undefined ? register(rt) : imm].join(', ');
+      instruction.text = op + ' ' + args;
+      instruction.reads = [rs, rt].filter(index => index !== undefined && index !== 0);
+    }
+    return {code: this.code, bindings: this.bindings, labelsAt, lines: source.split('\n')};
+  }
+}
+
+
+const CYCLE_LIMIT = 5000;
+const stages = [
+  {key: 'IF', name: 'Fetch', hint: 'Read instruction'},
+  {key: 'ID', name: 'Decode', hint: 'Read registers'},
+  {key: 'EX', name: 'Execute', hint: 'Compute result'},
+  {key: 'MEM', name: 'Memory', hint: 'Access data'},
+  {key: 'WB', name: 'Write back', hint: 'Commit result'}
+];
+
+class Pipeline {
+  constructor(program, settings, trace = true) {
+    this.program = program;
+    this.config = settings;
+    this.trace = trace;
+    this.regs = new Int32Array(32);
+    this.memory = new Map();
+    const blocks = settings.size / settings.block;
+    const ways = Math.min(blocks, settings.ways === 'all' ? blocks : Number(settings.ways));
+    this.cache = Array.from({length: blocks / ways}, () => Array.from({length: ways}, () => ({tag: null, time: 0})));
+    this.clock = this.retired = this.stalls = this.waits = this.flushed = this.hits = this.misses = 0;
+    this.pc = this.nextID = this.accessTime = 0;
+    this.history = [];
+    this.marks = [];
+    this.instances = new Map();
+    this.visible = Array(5).fill(null);
+    this.events = [];
+    this.issue = '';
+    this.done = false;
+    this.reason = '';
+    this.regChange = this.memChange = this.lastAccess = null;
+    this.slots = [this.fetch(), null, null, null, null];
+  }
+  fetch() {
+    const instruction = this.program.code[this.pc];
+    if (!instruction) return null;
+    this.pc++;
+    const item = {instruction, id: ++this.nextID, value: 0, visitedMemory: false, wait: 0};
+    if (this.trace) {
+      item.path = [];
+      this.instances.set(item.id, item);
+    }
+    return item;
+  }
+  access(address) {
+    const block = Math.floor(address / this.config.block);
+    const index = block % this.cache.length;
+    const tag = Math.floor(block / this.cache.length);
+    const set = this.cache[index];
+    let way = set.findIndex(entry => entry.tag === tag);
+    const hit = way !== -1;
+    if (!hit) {
+      way = set.findIndex(entry => entry.tag === null);
+      if (way === -1) way = set.reduce((oldest, line, i) => line.time < set[oldest].time ? i : oldest, 0);
+    }
+    set[way] = {tag, time: ++this.accessTime};
+    this.lastAccess = {index, way, hit};
+    if (hit) this.hits++;
+    else this.misses++;
+    return hit;
+  }
+  event(kind, stage, title, text, tag, extra = {}) {
+    if (this.trace) this.events.push({kind, stage, title, text, tag, ...extra});
+  }
+  fail(item, message) {
+    this.issue = 'Line ' + item.instruction.line + ' · ' + message;
+    this.done = true;
+    this.reason = 'error';
+    this.event('error', 2, 'Execution stopped', this.issue, 'Error');
+  }
+  snapshot() {
+    this.visible = this.slots.slice();
+    this.history.push(this.visible.map(item => item ? item.id : 0));
+    this.marks.push({held: 0, flushed: 0});
+    this.visible.forEach((item, stage) => {
+      if (!item) return;
+      const last = item.path[item.path.length - 1];
+      if (last && last.stage === stage) last.end = this.clock;
+      else item.path.push({stage, start: this.clock, end: this.clock});
+    });
+  }
+  step() {
+    if (this.done) return;
+    this.clock++;
+    this.events = [];
+    this.regChange = this.memChange = null;
+    if (this.trace) this.snapshot();
+    const [fetch, decode, execute, memory, writeback] = this.slots;
+    if (writeback) {
+      const rd = writeback.instruction.rd;
+      if (rd !== undefined && rd !== 0) {
+        if (this.regs[rd] !== writeback.value) this.regChange = rd;
+        this.regs[rd] = writeback.value;
+      }
+      this.retired++;
+      if (writeback.instruction.returnsValue) this.returnValue = this.regs[2];
+      writeback.retired = true;
+    }
+    this.slots[4] = null;
+
+    if (memory) {
+      const {op} = memory.instruction;
+      const access = op === 'lw' || op === 'sw';
+      const firstVisit = !memory.visitedMemory;
+      if (access && firstVisit) {
+        memory.visitedMemory = true;
+        const hit = this.access(memory.address);
+        if (op === 'lw') memory.value = this.memory.get(memory.address) || 0;
+        else {
+          if ((this.memory.get(memory.address) || 0) !== memory.storeValue) this.memChange = memory.address;
+          this.memory.set(memory.address, memory.storeValue);
+        }
+        if (hit) this.event('hit', 3, 'Cache hit', 'I' + memory.id + ' found address ' + memory.address + ' in the cache.', 'Hit');
+        else memory.wait = this.config.penalty;
+      }
+      if (memory.wait > 0) {
+        memory.wait--;
+        this.waits++;
+        if (this.trace) this.marks[this.clock - 1].held = 15;
+        const elapsed = this.config.penalty - memory.wait;
+        this.event('miss', 3, firstVisit ? 'Cache miss' : 'Waiting for memory',
+          'I' + memory.id + ' is waiting for the block containing address ' + memory.address + '. Wait cycle ' + elapsed + ' of ' + this.config.penalty + '.', 'Wait ' + elapsed + '/' + this.config.penalty);
+        this.checkEnd();
+        return;
+      }
+      this.slots[4] = memory;
+      this.slots[3] = null;
+    }
+
+    let redirect = false;
+    if (execute) {
+      const ins = execute.instruction;
+      const read = index => {
+        if (!index) return 0;
+        if (this.config.forwarding && memory && memory.instruction.rd === index) return memory.value;
+        return this.regs[index];
+      };
+      const a = read(ins.rs), b = read(ins.rt);
+      switch (ins.op) {
+        case 'add': execute.value = a + b | 0; break;
+        case 'sub': execute.value = a - b | 0; break;
+        case 'addi': execute.value = a + ins.imm | 0; break;
+        case 'mul': execute.value = Math.imul(a, b); break;
+        case 'div':
+        case 'rem':
+          if (b === 0) { this.fail(execute, 'Division by zero.'); return; }
+          execute.value = ins.op === 'div' ? a / b | 0 : a % b | 0;
+          break;
+        case 'slt': execute.value = Number(a < b); break;
+        case 'sll':
+          if (ins.bounds && (a < 0 || a >= ins.bounds.length)) {
+            this.fail(execute, 'Index ' + a + ' is outside ' + ins.bounds.name + '[' + ins.bounds.length + '].');
+            return;
+          }
+          execute.value = a << ins.imm;
+          break;
+        case 'lw':
+        case 'sw':
+          execute.address = a + ins.imm;
+          execute.storeValue = b;
+          break;
+        case 'beq': redirect = a === b; break;
+        case 'bne': redirect = a !== b; break;
+        case 'j': redirect = true; break;
+      }
+      this.slots[3] = execute;
+      this.slots[2] = null;
+    }
+
+    let dependency;
+    if (decode && !redirect) {
+      for (const input of decode.instruction.reads) {
+        const exWrites = execute && execute.instruction.rd === input;
+        const memWrites = memory && memory.instruction.rd === input;
+        if (exWrites && (!this.config.forwarding || execute.instruction.op === 'lw')) {
+          dependency = {input, producer: execute}; break;
+        }
+        if (memWrites && !this.config.forwarding) {
+          dependency = {input, producer: memory}; break;
+        }
+      }
+    }
+    if (redirect) {
+      const discarded = [decode, fetch].filter(Boolean);
+      discarded.forEach(item => { item.flushed = true; });
+      if (this.trace) this.marks[this.clock - 1].flushed = 3;
+      this.flushed += discarded.length;
+      this.pc = execute.instruction.target;
+      this.slots[2] = this.slots[1] = null;
+      this.slots[0] = this.fetch();
+      const detail = discarded.length ? ' Discarded ' + discarded.map(item => 'I' + item.id).join(' and ') + '.' : '';
+      this.event('branch', 2, 'Branch taken', 'I' + execute.id + ' redirected Fetch to ' + execute.instruction.label + '.' + detail, 'Redirect', {discarded: discarded.map(item => item.id)});
+    } else if (dependency) {
+      this.slots[2] = null;
+      this.stalls++;
+      if (this.trace) this.marks[this.clock - 1].held = 3;
+      const reg = register(dependency.input);
+      const binding = this.program.bindings.find(item => item.reg === dependency.input);
+      const needed = reg + (binding ? ' (' + binding.name + ')' : '');
+      this.event('stall', 1, 'Data stall', 'I' + decode.id + ' needs ' + needed + ' from I' + dependency.producer.id + '. Decode holds this instruction for one cycle.', 'Wait ' + reg);
+    } else {
+      this.slots[2] = decode;
+      this.slots[1] = fetch;
+      this.slots[0] = this.fetch();
+    }
+    this.checkEnd();
+  }
+  checkEnd() {
+    if (this.slots.every(slot => !slot)) { this.done = true; this.reason = 'finished'; }
+    else if (this.clock >= CYCLE_LIMIT) { this.done = true; this.reason = 'limit'; }
+  }
+  finish() {
+    while (!this.done) this.step();
+    return this;
+  }
+}
+
+
+const examples = {
+  'Data hazards demo': {
+    hint: 'Follow a chain of dependent calculations and one load from memory.',
+    source: `int a = 5;
+int b = 7;
+int sum = a + b;
+int delta = sum - a;
+
+int cell[1];
+cell[0] = delta;
+int value = cell[0];
+int result = value + sum;`
+  },
+  'Fibonacci': {
+    hint: 'Generate ten Fibonacci numbers and follow the loop branches.',
+    source: `int a = 0, b = 1;
+int terms[10];
+for (int i = 0; i < 10; i++) {
+  terms[i] = a;
+  int next = a + b;
+  a = b;
+  b = next;
+}`
+  },
+  'Array sum': {
+    hint: 'Fill eight array elements, then add them together to get 36.',
+    source: `int values[8];
+for (int i = 0; i < 8; i++) {
+  values[i] = i + 1;
+}
+int total = 0;
+for (int j = 0; j < 8; j++) {
+  total += values[j];
+}`
+  },
+  'Cache locality': {
+    hint: 'Read 16 consecutive integers. Change the block size to compare cache hits.',
+    source: `int values[16];
+int total = 0;
+for (int i = 0; i < 16; i++) {
+  total += values[i];
+}`
+  }
+};
+Object.assign(examples, {
+  'Factorial': {
+    hint: 'Calculate 5! = 120 with a loop and repeated multiplication.',
+    source: `int n = 5;
+int factorial = 1;
+for (int i = 1; i <= n; i++) {
+  factorial *= i;
+}`
+  },
+  'Prime number check': {
+    hint: 'Test 29 for primality using remainders. prime = 1 means prime.',
+    source: `int n = 29;
+int prime = 1;
+if (n < 2) prime = 0;
+for (int d = 2; d * d <= n; d++) {
+  if (n % d == 0) prime = 0;
+}`
+  },
+  'Greatest common divisor': {
+    hint: 'Use the Euclidean algorithm to find gcd(48, 18) = 6.',
+    source: `int a = 48, b = 18;
+while (b != 0) {
+  int remainder = a % b;
+  a = b;
+  b = remainder;
+}
+int gcd = a;`
+  },
+  'Reverse a number': {
+    hint: 'Reverse 1234 to get 4321 using division and remainder.',
+    source: `int n = 1234;
+int reversed = 0;
+while (n > 0) {
+  reversed = reversed * 10 + n % 10;
+  n /= 10;
+}`
+  },
+  'Palindrome number': {
+    hint: 'Check 1221. palindrome = 1 confirms it reads the same backwards.',
+    source: `int original = 1221;
+int n = original, reversed = 0;
+while (n > 0) {
+  reversed = reversed * 10 + n % 10;
+  n /= 10;
+}
+int palindrome = (original == reversed);`
+  },
+  'Largest array element': {
+    hint: 'Scan five elements to find maximum = 23.',
+    source: `int values[5] = {8, 23, 4, 17, 11};
+int maximum = values[0];
+for (int i = 1; i < 5; i++) {
+  if (values[i] > maximum) {
+    maximum = values[i];
+  }
+}`
+  },
+  'Linear search': {
+    hint: 'Search for 17. found = 3 is its zero-based index, -1 means absent.',
+    source: `int values[5] = {8, 23, 4, 17, 11};
+int target = 17, found = -1;
+for (int i = 0; i < 5; i++) {
+  if (values[i] == target) found = i;
+}`
+  },
+  'Bubble sort': {
+    hint: 'Sort five integers into ascending order and inspect memory.',
+    source: `int values[5] = {5, 1, 4, 2, 3};
+for (int i = 0; i < 4; i++) {
+  for (int j = 0; j < 4 - i; j++) {
+    if (values[j] > values[j + 1]) {
+      int temp = values[j];
+      values[j] = values[j + 1];
+      values[j + 1] = temp;
+    }
+  }
+}`
+  }
+});
+const byId = id => document.getElementById(id);
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function setChildren(parent, ...children) {
+  parent.textContent = '';
+  parent.append(...children);
+}
+function cell(row, tag, text, className) {
+  const node = el(tag, className, text);
+  row.append(node);
+  return node;
+}
+const editor = byId('editor'), source = byId('source'), selector = byId('example');
+const visibleCycles = 12;
+const tokenMotions = new WeakMap();
+let program = null, machine = null, timer = null, selection = null, pageStart = null;
+let customDraft = 'int a = 4;\nint b = 6;\nint total = a + b;';
+let pending = false;
+const stageNodes = stages.map((stage, index) => {
+  const box = el('div', 'stage s' + index), heading = el('div', 'stage-heading');
+  heading.append(el('span', 'stage-abbr', stage.key), el('h3', '', stage.name));
+  heading.title = stage.hint;
+  const slot = el('div', 'slot'), note = el('div', 'stage-note');
+  box.append(heading, slot, note);
+  byId('stages').append(box);
+  return {box, slot, note};
+});
+const metricFields = [
+  ['Clock cycles', 'Clock cycles elapsed'], ['Retired instructions', 'Instructions that completed Write back'],
+  ['CPI', 'Clock cycles per retired instruction'], ['Speedup', 'Estimated speedup over five sequential stages per retired instruction, with the same cache miss penalty'],
+  ['Cache hit rate', 'Percentage of memory accesses that hit in the cache']
+].map(([label, help]) => {
+  const box = el('div', 'metric'), value = el('strong', '', '—');
+  box.title = help;
+  box.append(value, el('span', '', label));
+  byId('metrics').append(box);
+  return value;
+});
+function settings() {
+  return {forwarding: byId('fwd').checked, size: Number(byId('csz').value), block: Number(byId('bsz').value), ways: byId('ways').value, penalty: Number(byId('pen').value)};
+}
+function stop() {
+  if (timer !== null) window.clearInterval(timer);
+  timer = null;
+}
+function buttons() {
+  const ended = !!(machine && machine.done);
+  byId('step').disabled = byId('finish').disabled = !machine || ended;
+  byId('restart').disabled = !machine;
+  byId('play').disabled = !machine;
+  byId('playText').textContent = timer !== null ? 'Pause' : ended ? 'Replay' : 'Play';
+  byId('playIcon').className = timer !== null ? 'pause-icon' : 'play-icon';
+}
+function resetRun() {
+  stop();
+  selection = pageStart = null;
+  machine = program ? new Pipeline(program, settings()) : null;
+  render(false);
+}
+function compare() {
+  const body = byId('comparison');
+  setChildren(body);
+  const config = settings();
+  const runs = [true, false].map(forwarding => {
+    const run = program ? new Pipeline(program, {...config, forwarding}, false).finish() : null;
+    const row = el('tr');
+    cell(row, 'th', forwarding ? 'On' : 'Off').scope = 'row';
+    cell(row, 'td', !run ? '—' : run.reason === 'limit' ? '5,000 · limit' : run.reason === 'error' ? 'Error · ' + run.clock : String(run.clock));
+    cell(row, 'td', run ? String(run.stalls) : '—');
+    body.append(row);
+    return run;
+  });
+  const saving = byId('saving');
+  if (!program) saving.textContent = 'Compile a program to compare its runs.';
+  else if (runs.some(run => run.reason !== 'finished')) saving.textContent = runs.some(run => run.issue) ? runs.find(run => run.issue).issue : 'Comparison stopped at the 5,000-cycle limit.';
+  else {
+    const difference = runs[1].clock - runs[0].clock;
+    saving.textContent = difference === 0 ? 'Both configurations take the same number of cycles.' :
+      'Forwarding ' + (difference > 0 ? 'saves ' : 'adds ') + Math.abs(difference) + (Math.abs(difference) === 1 ? ' cycle' : ' cycles') + ' on this program.';
+  }
+}
+function gutter() {
+  byId('gutter').textContent = source.value.split('\n').map((_, index) => index + 1).join('\n');
+  byId('gutter').scrollTop = source.scrollTop;
+}
+function listing() {
+  const box = byId('assembly');
+  setChildren(box);
+  if (!program) { box.append(el('p', 'hint', 'Compile the source to see its instructions.')); return; }
+  const part = document.createDocumentFragment();
+  for (let pc = 0; pc <= program.code.length; pc++) {
+    for (const label of program.labelsAt.get(pc) || []) part.append(el('div', 'asm-label', label + ':'));
+    if (pc === program.code.length) break;
+    const ins = program.code[pc], row = el('div', 'asm-row');
+    row.dataset.pc = pc;
+    row.title = 'Source line ' + ins.line + ' · ' + program.lines[ins.line - 1].trim();
+    row.append(el('span', '', String(pc + 1).padStart(2, '0')), el('code', '', ins.text));
+    part.append(row);
+  }
+  box.append(part);
+}
+function compile() {
+  stop();
+  pending = false;
+  const state = byId('compileState');
+  try {
+    program = new Compiler().compile(source.value);
+    state.className = 'compile-state';
+    state.textContent = 'Loaded · ' + program.code.length + ' assembly instruction' + (program.code.length === 1 ? '' : 's');
+    source.removeAttribute('aria-invalid');
+  } catch (error) {
+    program = null;
+    state.className = 'compile-state error';
+    state.textContent = 'Line ' + (error.line || 1) + ' · ' + error.message;
+    source.setAttribute('aria-invalid', 'true');
+    editor.open = true;
+    const lines = source.value.split('\n');
+    const index = Math.min(lines.length - 1, (error.line || 1) - 1);
+    const offset = lines.slice(0, index).reduce((sum, line) => sum + line.length + 1, 0);
+    source.focus();
+    source.setSelectionRange(offset, offset + lines[index].length);
+  }
+  listing();
+  resetRun();
+  compare();
+}
+function pickExample() {
+  const example = examples[selector.value];
+  source.value = example ? example.source : customDraft;
+  byId('exampleHint').textContent = example ? example.hint : 'Write a C-style integer program, then compile it to load the pipeline.';
+  source.scrollTop = source.scrollLeft = 0;
+  gutter();
+  compile();
+}
+function updateSource() {
+  customDraft = source.value;
+  selector.value = 'Custom program';
+  byId('exampleHint').textContent = 'Write a C-style integer program, then compile it to load the pipeline.';
+  gutter();
+  if (pending) return;
+  pending = true;
+  program = null;
+  source.removeAttribute('aria-invalid');
+  byId('compileState').className = 'compile-state dirty';
+  byId('compileState').textContent = 'Source changed · compile to run.';
+  listing();
+  resetRun();
+  compare();
+}
+function drawStages(animate) {
+  const existing = new Map();
+  for (const {slot} of stageNodes) {
+    const token = slot.firstElementChild;
+    if (token) {
+      const rect = animate ? token.getBoundingClientRect() : null;
+      const motion = tokenMotions.get(token);
+      if (motion) {
+        motion.cancel();
+        tokenMotions.delete(token);
+      }
+      existing.set(Number(token.dataset.uid), {token, rect});
+      token.remove();
+    }
+  }
+  const display = !machine ? [] : machine.clock ? machine.visible : machine.slots;
+  const events = machine ? machine.events : [];
+  const marks = machine && machine.clock ? machine.marks[machine.clock - 1] : null;
+  const moving = [];
+  stageNodes.forEach(({box, slot, note}, index) => {
+    const item = display[index];
+    const event = events.find(event => event.stage === index);
+    const flushed = item && marks && (marks.flushed & (1 << index));
+    box.dataset.state = event ? event.kind : flushed ? 'flushed' : '';
+    note.textContent = event ? event.tag : flushed ? 'Flushed' : item && marks && (marks.held & (1 << index)) ? 'Held' : !machine || !item ? '' : !machine.clock ? 'Next to fetch' : '';
+    if (!item) return;
+    const previous = existing.get(item.id);
+    const token = previous ? previous.token : el('button', 'token');
+    if (!previous) {
+      token.dataset.uid = item.id;
+      token.append(el('span', 'iid', 'I' + item.id), el('code', '', item.instruction.text));
+      token.setAttribute('aria-label', 'Trace I' + item.id + ', ' + item.instruction.text);
+    }
+    token.setAttribute('aria-pressed', String(item.id === selection));
+    slot.append(token);
+    if (animate) moving.push({token, previous});
+  });
+  if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const duration = Math.min(310, Math.round(800 / (timer !== null ? Number(byId('speed').value) : 2)));
+  moving.forEach(({token, previous}) => {
+    if (!token.animate) return;
+    if (previous) {
+      const now = token.getBoundingClientRect();
+      const x = previous.rect.left - now.left, y = previous.rect.top - now.top;
+      if (Math.abs(x) + Math.abs(y) < 2) return;
+      tokenMotions.set(token, token.animate([{transform: 'translate(' + x + 'px,' + y + 'px)'}, {transform: 'none'}], {duration, easing: 'ease-out'}));
+    } else tokenMotions.set(token, token.animate([{opacity: 0}, {opacity: 1}], {duration}));
+  });
+}
+function drawEvent() {
+  const box = byId('event');
+  let title, text, kind = 'normal';
+  if (!machine) {
+    kind = pending ? 'stall' : 'error';
+    title = pending ? 'Source edited' : 'Check the source';
+    text = pending ? 'Compile and load your changes before stepping.' : byId('compileState').textContent;
+  } else if (machine.reason === 'limit') {
+    kind = 'limit'; title = 'Cycle limit reached'; text = 'The program is still running after 5,000 cycles. Check its loop conditions.';
+  } else if (machine.events.length) {
+    const priorities = ['error', 'stall', 'miss', 'branch', 'hit'];
+    const ordered = machine.events.slice().sort((a, b) => priorities.indexOf(a.kind) - priorities.indexOf(b.kind));
+    const primary = ordered[0];
+    ({title, kind} = primary);
+    text = ordered.map((event, i) => (i ? event.title + '. ' : '') + event.text).join(' ');
+  } else if (machine.done) {
+    title = 'Program complete'; text = machine.retired + ' instructions retired in ' + machine.clock + ' clock cycles.';
+    const last = machine.visible[4];
+    if (last && last.instruction.rd !== undefined) text += ' I' + last.id + ' wrote ' + last.value + ' to ' + register(last.instruction.rd) + '.';
+  } else if (!machine.clock) {
+    title = 'Ready to step'; text = 'Press Step to fetch I1, or Play to run automatically.';
+  } else {
+    const [fetched, decoded, executed, inMemory, committed] = machine.visible;
+    title = machine.clock === 1 ? 'First instruction fetched' : 'Pipeline advancing';
+    const actions = [];
+    if (committed) {
+      const rd = committed.instruction.rd;
+      actions.push('I' + committed.id + (rd !== undefined ? ' wrote ' + committed.value + ' to ' + register(rd) + '.' : ' completed Write back.'));
+    }
+    if (executed) {
+      const ins = executed.instruction;
+      const detail = ins.op === 'sw' || ins.op === 'lw' ? ' calculated memory address ' + executed.address :
+        ins.rd !== undefined ? ' computed ' + executed.value + ' for ' + register(ins.rd) : ' continued to the next instruction after its branch check';
+      actions.push('I' + executed.id + detail + '.');
+    }
+    if (!actions.length && inMemory) actions.push('I' + inMemory.id + ' passed its result through Memory.');
+    if (!actions.length && decoded) actions.push('I' + decoded.id + ' decoded ' + decoded.instruction.op + '.');
+    if (fetched && actions.length < 2) actions.push('I' + fetched.id + ' fetched the instruction for source line ' + fetched.instruction.line + '.');
+    text = actions.join(' ');
+  }
+  box.dataset.kind = kind;
+  byId('eventTitle').textContent = title;
+  byId('eventText').textContent = text;
+}
+function drawTrace() {
+  const trace = byId('trace');
+  const item = machine && machine.instances.get(selection);
+  trace.hidden = !item;
+  setChildren(trace);
+  if (!item) return;
+  const top = el('div', 'trace-top');
+  const state = item.flushed ? ' · Discarded' : item.retired ? ' · Retired' : '';
+  top.append(el('strong', '', 'I' + item.id + ' · Source line ' + item.instruction.line + state));
+  const close = el('button', '', '×');
+  close.title = 'Clear instruction selection';
+  close.setAttribute('aria-label', close.title);
+  close.onclick = () => select(null, false);
+  top.append(close);
+  const path = el('div', 'trace-path');
+  item.path.forEach(({stage, start, end}) => {
+    path.append(el('span', 'stage-tag s' + stage, stages[stage].key + ' ' + start + (end === start ? '' : '–' + end)));
+  });
+  if (!item.path.length) path.append(el('span', 'hint', 'Queued for its first Fetch cycle.'));
+  trace.append(top, el('code', '', program.lines[item.instruction.line - 1].trim()), path);
+}
+function drawTimeline() {
+  const box = byId('timelineGrid'), history = machine ? machine.history : [];
+  const clock = history.length, lastStart = Math.max(1, clock - visibleCycles + 1);
+  const start = pageStart === null ? lastStart : Math.min(pageStart, lastStart);
+  const end = Math.min(clock, start + visibleCycles - 1);
+  byId('earlier').disabled = start <= 1;
+  byId('later').disabled = pageStart === null || start >= lastStart;
+  byId('range').textContent = clock ? start + '–' + end : '0 cycles';
+  if (!clock) {
+    const empty = el('div', 'empty-time');
+    empty.append(el('i', 'grid-icon'), el('span', '', 'The first clock cycle will appear here when you step.'));
+    setChildren(box, empty);
+    drawTrace();
+    return;
+  }
+  const window = history.slice(start - 1, end);
+  const ids = [...new Set(window.flat().filter(Boolean))].sort((a, b) => a - b);
+  const table = el('table', 'grid-table');
+  table.style.minWidth = (128 + visibleCycles * 31) + 'px';
+  const heading = table.createTHead().insertRow();
+  cell(heading, 'th', 'Instruction').scope = 'col';
+  for (let i = 0; i < visibleCycles; i++) {
+    const cycle = start + i;
+    const head = cell(heading, 'th', String(cycle), cycle === clock ? 'now' : '');
+    head.scope = 'col';
+    if (cycle > clock) head.title = 'Upcoming cycle';
+  }
+  const body = table.createTBody();
+  for (const id of ids) {
+    const item = machine.instances.get(id), row = body.insertRow();
+    row.dataset.uid = id;
+    row.classList.toggle('selected', selection === id);
+    const th = cell(row, 'th'); th.scope = 'row';
+    const button = el('button', 'row-trace'); button.dataset.uid = id;
+    button.title = 'I' + id + ' · ' + item.instruction.text;
+    button.setAttribute('aria-pressed', String(selection === id));
+    button.append(el('span', 'row-id', 'I' + id), el('code', '', item.instruction.text));
+    th.append(button);
+    for (let i = 0; i < visibleCycles; i++) {
+      const stage = window[i] ? window[i].indexOf(id) : -1;
+      const td = cell(row, 'td');
+      if (stage < 0) continue;
+      const marks = machine.marks[start + i - 1];
+      const held = !!(marks.held & (1 << stage)), flushed = !!(marks.flushed & (1 << stage));
+      td.className = 'filled s' + stage + (held ? ' held' : '') + (flushed ? ' discard' : '');
+      td.textContent = stages[stage].key;
+      td.title = 'I' + id + ' · cycle ' + (start + i) + ' · ' + stages[stage].name + (held ? ' · held' : '') + (flushed ? ' · discarded' : '');
+    }
+  }
+  setChildren(box, table);
+  drawTrace();
+}
+function markListing() {
+  const old = byId('assembly').querySelector('.selected');
+  if (old) old.classList.remove('selected');
+  const item = machine && machine.instances.get(selection);
+  if (!item) return;
+  const pc = program.code.indexOf(item.instruction);
+  const row = byId('assembly').querySelector('[data-pc="' + pc + '"]');
+  if (row) row.classList.add('selected');
+}
+function select(id, fromPipeline) {
+  selection = id;
+  if (fromPipeline) pageStart = null;
+  drawTimeline();
+  document.querySelectorAll('#stages .token').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.uid) === id)));
+  markListing();
+  const row = byId('timelineGrid').querySelector('tr.selected');
+  if (row && fromPipeline) {
+    const box = byId('timelineGrid'), top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (top > box.clientHeight - row.clientHeight) box.scrollTop += top - box.clientHeight + row.clientHeight;
+    if (top < 25) box.scrollTop += top - 25;
+  }
+  if (!fromPipeline && id !== null) {
+    const button = byId('timelineGrid').querySelector('button[data-uid="' + id + '"]');
+    if (button) button.focus({preventScroll: true});
+  }
+}
+function drawMetrics() {
+  const m = machine;
+  const accesses = m ? m.hits + m.misses : 0;
+  const values = !m ? ['—', '—', '—', '—', '—'] :
+    [m.clock, m.retired, m.retired ? (m.clock / m.retired).toFixed(2) : '—',
+      m.retired ? ((5 * m.retired + m.misses * m.config.penalty) / m.clock).toFixed(1) + '×' : '—',
+      accesses ? Math.round(m.hits / accesses * 100) + '%' : '—'];
+  values.forEach((value, i) => { metricFields[i].textContent = value; });
+  byId('losses').textContent = m ? m.stalls + ' data-stall cycles · ' + m.waits + ' cache-wait cycles · ' + m.flushed + ' discarded instructions' : '';
+}
+function chips(id, values, fallback) {
+  const box = byId(id);
+  const items = values.map(({label, changed}) => el('span', changed ? 'changed' : '', label));
+  setChildren(box, ...(items.length ? items : [el('span', '', fallback)]));
+}
+function drawInspectors() {
+  const m = machine;
+  if (byId('variables').closest('details').open) {
+    const variables = program ? program.bindings.map(binding => {
+      if (binding.length !== null) return {label: binding.name + '[' + binding.length + '] @ ' + binding.base};
+      return {label: binding.name + ' = ' + m.regs[binding.reg], changed: binding.reg === m.regChange};
+    }) : [];
+    if (m && m.returnValue !== undefined) variables.push({label: 'return = ' + m.returnValue});
+    chips('variables', variables, 'No source variables');
+    const registers = [];
+    if (m) m.regs.forEach((value, index) => { if (value || index === m.regChange) registers.push({label: register(index) + ' = ' + value, changed: index === m.regChange}); });
+    chips('registers', registers, 'All registers are 0');
+    const memory = m ? [...m.memory.entries()].sort((a, b) => a[0] - b[0]).map(([address, value]) => ({label: '[' + address + '] = ' + value, changed: address === m.memChange})) : [];
+    chips('memory', memory, 'No memory writes yet');
+  }
+  if (!byId('cacheTable').closest('details').open) return;
+  const box = byId('cacheTable');
+  setChildren(box);
+  byId('cacheInfo').textContent = m ? m.config.size + ' bytes · ' + m.config.block + '-byte blocks · ' + m.cache.length + ' sets · ' + m.hits + ' hits · ' + m.misses + ' misses' : 'Compile a program to inspect the cache.';
+  if (!m) return;
+  const table = el('table'), heading = table.createTHead().insertRow();
+  cell(heading, 'th', 'Set').scope = 'col';
+  m.cache[0].forEach((_, way) => { cell(heading, 'th', 'Way ' + way).scope = 'col'; });
+  const body = table.createTBody();
+  m.cache.forEach((set, index) => {
+    const row = body.insertRow(); cell(row, 'th', String(index)).scope = 'row';
+    set.forEach((entry, way) => {
+      const last = m.lastAccess, recent = last && last.index === index && last.way === way;
+      const result = recent ? last.hit ? 'hit' : 'miss' : '';
+      cell(row, 'td', entry.tag === null ? '—' : 'Tag ' + entry.tag.toString(16) + (recent ? ' · ' + result : ''), result);
+    });
+  });
+  box.append(table);
+}
+function render(animate) {
+  byId('loadedName').textContent = machine ? selector.value + ' · forwarding ' + (machine.config.forwarding ? 'on' : 'off') : 'Awaiting compiled program';
+  byId('cycle').textContent = String(machine ? machine.clock : 0).padStart(2, '0');
+  drawStages(animate);
+  drawEvent();
+  drawTimeline();
+  drawMetrics();
+  drawInspectors();
+  buttons();
+}
+function advance() {
+  if (!machine || machine.done) return;
+  machine.step();
+  if (machine.done) stop();
+  render(true);
+}
+function schedule() {
+  stop();
+  timer = window.setInterval(advance, 1000 / Number(byId('speed').value));
+  buttons();
+}
+byId('compile').onclick = compile;
+source.oninput = updateSource;
+source.onscroll = () => { byId('gutter').scrollTop = source.scrollTop; };
+selector.onchange = pickExample;
+byId('step').onclick = () => { stop(); advance(); };
+byId('finish').onclick = () => { if (machine) { stop(); machine.finish(); render(false); } };
+byId('restart').onclick = () => { resetRun(); markListing(); };
+byId('play').onclick = () => {
+  if (!machine) return;
+  if (timer !== null) { stop(); buttons(); return; }
+  if (machine.done) { resetRun(); markListing(); }
+  schedule();
+};
+byId('speed').oninput = () => {
+  const value = Number(byId('speed').value);
+  byId('speedValue').textContent = value + (value === 1 ? ' cycle/s' : ' cycles/s');
+  if (timer !== null) schedule();
+};
+['fwd', 'csz', 'bsz', 'ways', 'pen'].forEach(id => {
+  byId(id).onchange = () => { resetRun(); markListing(); compare(); };
+});
+byId('stages').onclick = event => {
+  const token = event.target.closest('button[data-uid]');
+  if (token) select(Number(token.dataset.uid), true);
+};
+byId('timelineGrid').onclick = event => {
+  const row = event.target.closest('tr[data-uid]');
+  if (row) select(Number(row.dataset.uid), false);
+};
+byId('earlier').onclick = () => {
+  pageStart = Math.max(1, (pageStart ?? Math.max(1, machine.clock - visibleCycles + 1)) - visibleCycles);
+  drawTimeline();
+};
+byId('later').onclick = () => {
+  const lastStart = Math.max(1, machine.clock - visibleCycles + 1);
+  pageStart = pageStart + visibleCycles >= lastStart ? null : pageStart + visibleCycles;
+  drawTimeline();
+};
+byId('variables').closest('details').addEventListener('toggle', drawInspectors);
+byId('cacheTable').closest('details').addEventListener('toggle', drawInspectors);
+const settingsBox = byId('settings');
+document.addEventListener('click', event => { if (!settingsBox.contains(event.target)) settingsBox.open = false; });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && settingsBox.open) { settingsBox.open = false; settingsBox.querySelector('summary').focus(); }
+});
+function editorLayout() { byId('workspace').classList.toggle('editor-closed', !editor.open); }
+editor.addEventListener('toggle', editorLayout);
+if (window.matchMedia('(max-width: 960px)').matches) editor.open = false;
+editorLayout();
+Object.keys(examples).concat('Custom program').forEach(name => selector.add(new Option(name, name)));
+pickExample();
+const intro = byId('intro');
+const dismissIntro = () => { if (intro) intro.remove(); };
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) dismissIntro();
+else {
+  intro.addEventListener('animationend', event => {
+    if (event.animationName === 'intro-out') dismissIntro();
+  });
+  window.setTimeout(dismissIntro, 2200);
+}
+
+  </script>
+</body>
+</html>
